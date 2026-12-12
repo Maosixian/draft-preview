@@ -1,0 +1,1 @@
+{"name":"draft-preview-local","type":"module","private":true,"dependencies":{"@huggingface/transformers":"4.3.2"}}

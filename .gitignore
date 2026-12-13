@@ -23,5 +23,6 @@ backups/
 *.pfx
 recent-stages.txt
 last-status.txt
+session-events.txt
 .vscode/
 .idea/

@@ -40,8 +40,9 @@ namespace DraftPreviewApp {
         private readonly Timer forget=new Timer {Interval=120000};
         private readonly Native.ForegroundEvent callback;
         private IntPtr eventHandle;
-        private bool registered, paused, closing;
-        private IntPtr foreground, window;
+        private bool paused, closing;
+        private readonly HotkeyLease lease;
+        private IntPtr window;
         private PopupView prepared, openView;
         private PopupController controller;
         private RestoreRecord undo;
@@ -51,10 +52,12 @@ namespace DraftPreviewApp {
         internal TrayApp() {
             var menu=new ContextMenuStrip();
             menu.Items.Add("Ctrl+G   改写当前草稿").Enabled=false;
-            var pause=new ToolStripMenuItem("暂停快捷键");
+            paused=SessionSignals.Paused();
+            var pause=new ToolStripMenuItem("暂停快捷键"){Checked=paused};
             pause.Click+=(s,e)=>{
                 paused=!paused;pause.Checked=paused;
-                UpdateHotkey(true);
+                SessionSignals.Pause(paused);
+                UpdateHotkey();
                 if(paused) DismissChild();
             };
             menu.Items.Add(pause);
@@ -62,36 +65,36 @@ namespace DraftPreviewApp {
             icon=new NotifyIcon {Icon=SystemIcons.Application,Text="Draft Preview · Ctrl+G 改写草稿", ContextMenuStrip=menu,Visible=true};
             ShowInTaskbar=false;
             FormBorderStyle=FormBorderStyle.None;
+            lease=new HotkeyLease(Native.IsCodex,
+                ()=>Native.RegisterHotKey(Handle,Hotkey,Native.IndependentKey,Native.KeyG),
+                ()=>{if(IsHandleCreated)Native.UnregisterHotKey(Handle,Hotkey);},
+                ()=>{
+                    Status.Record("shortcut-in-use");
+                    icon.ShowBalloonTip(3500,"Draft Preview","Ctrl+G 暂时被占用，释放后将自动重试。",ToolTipIcon.Warning);
+                });
             var hidden=Handle;
             callback=OnForeground;
             eventHandle=Native.WatchForeground(callback);
-            fallback.Tick+=(s,e)=>UpdateHotkey(false);
-            if(eventHandle==IntPtr.Zero)fallback.Start();
+            fallback.Tick+=(s,e)=>UpdateHotkey();
+            // A valid hook can still miss an event, especially during application updates.
+            fallback.Start();
             forget.Tick+=(s,e)=>{forget.Stop();undo=null;};
             warmup.Tick+=(s,e)=>{warmup.Stop();PrepareView();};
             warmup.Start();
             Status.Record("ready");
-            UpdateHotkey(true);
+            UpdateHotkey();
         }
         protected override void SetVisibleCore(bool visible) { base.SetVisibleCore(false); }
         private void OnForeground(IntPtr hook,uint type,IntPtr hwnd,int objectId,int childId,uint thread,uint time) {
-            if(!closing && !IsDisposed) UpdateHotkey(false);
+            if(!closing && !IsDisposed) UpdateHotkey();
         }
-        private void UpdateHotkey(bool force) {
-            var current=Native.GetForegroundWindow();
-            if(!force && current==foreground)return;
-            foreground=current;
-            bool enabled=!paused && !closing && Native.IsCodex(current);
-            if(enabled && !registered) {
-                registered=Native.RegisterHotKey(Handle,Hotkey,Native.IndependentKey,Native.KeyG);
-                if(!registered){
-                    Status.Record("shortcut-in-use");
-                    icon.ShowBalloonTip(3500,"Draft Preview","Ctrl+G 已被其他程序占用。",ToolTipIcon.Warning);
-                }
-            } else if(!enabled && registered) {
-                Native.UnregisterHotKey(Handle,Hotkey);
-                registered=false;
-            }
+        private void UpdateHotkey() {
+            if(lease==null || closing || IsDisposed || !IsHandleCreated)return;
+            lease.Update(Native.GetForegroundWindow(),paused);
+        }
+        protected override void OnHandleDestroyed(EventArgs e) {
+            if(lease!=null)lease.Detach();
+            base.OnHandleDestroyed(e);
         }
         private void PrepareView() {
             if(closing || paused || openView!=null || prepared!=null)return;
@@ -104,7 +107,7 @@ namespace DraftPreviewApp {
             if(controller!=null)controller.Cancel();
         }
         protected override void WndProc(ref Message m) {
-            if(m.Msg==Native.HotKeyMessage && m.WParam.ToInt32()==Hotkey && registered && !paused) {
+            if(m.Msg==Native.HotKeyMessage && m.WParam.ToInt32()==Hotkey && lease!=null && lease.Registered && !paused) {
                 var target=Native.GetForegroundWindow();
                 if(Native.IsCodex(target))OpenPopup(target);
                 return;
@@ -150,7 +153,7 @@ namespace DraftPreviewApp {
                 openView=null;
                 if(!closing) {
                     warmup.Start();
-                    UpdateHotkey(true);
+                    UpdateHotkey();
                 }
             };
             session.Start();
@@ -159,7 +162,8 @@ namespace DraftPreviewApp {
         protected override void OnFormClosing(FormClosingEventArgs e) {
             closing=true;
             if(eventHandle!=IntPtr.Zero)Native.UnhookWinEvent(eventHandle);
-            if(registered) Native.UnregisterHotKey(Handle,Hotkey);
+            lease.Detach();
+            SessionSignals.RequestExit();
             DismissChild();
             warmup.Dispose();
             if(prepared!=null)prepared.Dispose();
@@ -178,7 +182,7 @@ namespace DraftPreviewApp {
             Application.SetCompatibleTextRenderingDefault(false);
             bool owner;
             using(var mutex=new Mutex(true,@"Local\DraftPreviewOnDemandV1",out owner)) {
-                if(!owner)return;
+                if(!owner){SessionSignals.RequestExit();return;}
                 using(var app=new TrayApp())Application.Run(app);
             }
         }

@@ -1,18 +1,17 @@
 import { createHash } from 'node:crypto';
 import { openSync,readSync,closeSync,copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
-import { join, dirname, resolve } from 'node:path';
+import { join, dirname, resolve, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
-import { setTimeout as wait } from 'node:timers/promises';
 import { build } from './build.mjs';
 
 const source = fileURLToPath(new URL('./', import.meta.url));
 const check = process.argv[2] === '--check';
 const stageOnly = process.argv[2] === '--stage-only';
 if(process.argv[2] && !check && !stageOnly)throw new Error('Unknown installation option');
-const parent = check ? (process.env.DP_TEST_PARENT || tmpdir()) : join(process.env.LOCALAPPDATA,'DraftPreviewDesktop');
-const version = '1.0.0';
+const parent = check ? (process.env.DP_TEST_PARENT || tmpdir()) : join(process.env.USERPROFILE,'Programs','DraftPreviewDesktop');
+const version = '1.0.1';
 const home = join(parent,'v'+version);
 const system = join(process.env.SystemRoot,'System32');
 const ps = join(system,'WindowsPowerShell','v1.0','powershell.exe');
@@ -53,13 +52,13 @@ function prepare(target) {
   copy(process.execPath,join(target,'runtime','node.exe'));
   copy(join(dirname(process.execPath),'LICENSE'),join(target,'runtime','LICENSE'));
   const files = [
-    'codex-runtime.mjs','rewrite.mjs','rewrite-schema.json','check.mjs',
+    'codex-runtime.mjs','rewrite.mjs','rewrite-schema.json','check.mjs','login.mjs',
     ...['context.mjs','intent.mjs','knowledge.mjs','presets.mjs','workflow.mjs','profile.mjs',
       'writing-rules.json','rewrite-schema.json','preview-schema.json','package.json','package-lock.json'].map(f=>'professional/'+f),
-    ...['Guard.cs','WindowsAccess.cs','ActiveChat.cs','Program.cs','WindowEvents.cs','Engine.cs',
+    ...['Guard.cs','WindowsAccess.cs','Recovery.cs','ActiveChat.cs','Program.cs','WindowEvents.cs','Engine.cs',
       'PopupState.cs','Directions.cs','PopupView.cs','PopupController.cs','command.mjs'].map(f=>'windows-hotkey/'+f)
   ];
-  if (check) files.push('windows-hotkey/test/PopupTest.cs','windows-hotkey/test/GuardTest.cs','windows-hotkey/test/PopupIntegration.cs');
+  if (check) files.push('windows-hotkey/test/RecoveryTest.cs','windows-hotkey/test/PopupTest.cs','windows-hotkey/test/GuardTest.cs','windows-hotkey/test/PopupIntegration.cs');
   for (const file of files) copy(join(source,file),join(target,file));
   build(ui,{test:check});
   const receipt = join(source,'knowledge-release.json');
@@ -98,30 +97,58 @@ function validate(target) {
   console.log('Checking Codex login and indexing knowledge locally ...');
   run(join(target,'runtime','node.exe'),['--no-warnings','check.mjs'],target);
 }
+function verifyRunning(launcher,worker) {
+  // Only the correct pair in this Windows session counts as ready.
+  const script=[
+    "$ErrorActionPreference='Stop'",
+    "$sid=(Get-Process -Id $PID).SessionId",
+    "foreach($n in 1..24){",
+    "  $a=Get-Process -Name DraftPreviewSession -ErrorAction SilentlyContinue | Where-Object {$_.SessionId -eq $sid -and $_.Path -eq $env:TRAY_LAUNCHER}",
+    "  $b=Get-Process -Name DraftPreviewApp -ErrorAction SilentlyContinue | Where-Object {$_.SessionId -eq $sid -and $_.Path -eq $env:TRAY_WORKER}",
+    "  if($a -and $b -and $b.Responding){exit 0}",
+    "  Start-Sleep -Milliseconds 250",
+    "}",
+    "throw 'The session and tray are not both ready. Exit any previous version and retry.'"
+  ].join('\n');
+  run(ps,['-NoProfile','-NonInteractive','-Command',script],home,{...process.env,TRAY_LAUNCHER:launcher,TRAY_WORKER:worker});
+}
+
 async function activate() {
   const ui = join(home,'windows-hotkey');
-  const exe = join(ui,'DraftPreviewApp.exe');
-  const script = [
+  const launcher = join(ui,'DraftPreviewSession.exe');
+  const worker = join(ui,'DraftPreviewApp.exe');
+  const previous = ['1.0.0','1.0.0-internal'];
+  const allowed=[launcher,worker];
+  for(const base of [parent,join(process.env.LOCALAPPDATA,'DraftPreviewDesktop')]) {
+    for(const version of previous)for(const exe of [launcher,worker]) {
+      allowed.push(join(base,'v'+version,'windows-hotkey',basename(exe)));
+    }
+  }
+  const setup=[
     "$ErrorActionPreference='Stop'",
     "$path=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Draft Preview Ctrl+G.lnk'",
     "$shell=New-Object -ComObject WScript.Shell",
     "$item=$shell.CreateShortcut($path)",
-    "if((Test-Path -LiteralPath $path) -and $item.TargetPath -ne $env:DP_EXE) {throw 'A different desktop shortcut already exists.'}",
-    "$item.TargetPath=$env:DP_EXE",
-    "$item.Arguments=''",
-    "$item.WorkingDirectory=Split-Path -Parent $env:DP_EXE",
-    "$item.Save()"
-  ].join(';');
-  run(ps,['-NoProfile','-NonInteractive','-Command',script],home,{...process.env,DP_EXE:exe});
-  const child = spawn(exe,[],{cwd:ui,stdio:'ignore',detached:true,windowsHide:true});
+    "if((Test-Path -LiteralPath $path) -and $item.TargetPath -notin ($env:TRAY_ALLOWED -split ';')) {throw 'A different desktop shortcut already exists.'}"
+  ];
+  const options={...process.env,TRAY_LAUNCHER:launcher,TRAY_WORKER:worker,TRAY_ALLOWED:allowed.join(';')};
+  run(ps,['-NoProfile','-NonInteractive','-Command',[...setup,
+    "$sid=(Get-Process -Id $PID).SessionId",
+    "if(Get-Process -Name DraftPreviewSession,DraftPreviewApp -ErrorAction SilentlyContinue | Where-Object {$_.SessionId -eq $sid -and $_.Path -notin @($env:TRAY_LAUNCHER,$env:TRAY_WORKER)}){throw 'Exit the previous version in the system tray first.'}"
+  ].join('\n')],home,options);
+  const child = spawn(launcher,[],{cwd:ui,stdio:'ignore',detached:true,windowsHide:true});
+  await new Promise((resolve,reject)=>{child.once('error',reject);child.once('spawn',resolve);});
   child.unref();
-  await wait(1800);
-  if (child.exitCode !== null) {
-    run(ps,['-NoProfile','-NonInteractive','-Command',
-      "if (!(Get-Process -Name DraftPreviewApp -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $env:DP_EXE})) {throw 'Exit the previous Draft Preview popup in the system tray and use the new desktop shortcut.'}"],
-      home,{...process.env,DP_EXE:exe});
-  }
-  console.log('Ready. In Codex, type a draft and press Ctrl+G. Restart via the Draft Preview Ctrl+G desktop shortcut.');
+  verifyRunning(launcher,worker);
+  run(ps,['-NoProfile','-NonInteractive','-Command',[...setup,
+    "$item.TargetPath=$env:TRAY_LAUNCHER",
+    "$item.IconLocation=$env:TRAY_WORKER+',0'",
+    "$item.Arguments=''",
+    "$item.WorkingDirectory=Split-Path -Parent $env:TRAY_LAUNCHER",
+    "$item.Save()",
+    "if($shell.CreateShortcut($path).TargetPath -ne $env:TRAY_LAUNCHER){throw 'Shortcut verification failed.'}"
+  ].join('\n')],home,options);
+  console.log('Ready. Press Ctrl+G in Codex. Use Login-Settings.cmd if you want to start on sign-in.');
 }
 
 async function install() {
@@ -147,7 +174,7 @@ async function install() {
       console.log('Verified without starting the tray app or creating a shortcut:',staging);
       return;
     }
-    const protectedFiles=['runtime/node.exe','windows-hotkey/DraftPreviewApp.exe','check.mjs','codex-runtime.mjs','rewrite.mjs',
+    const protectedFiles=['runtime/node.exe','windows-hotkey/DraftPreviewApp.exe','windows-hotkey/DraftPreviewSession.exe','check.mjs','codex-runtime.mjs','rewrite.mjs','login.mjs',
       'windows-hotkey/command.mjs','professional/preview-schema.json',
       ...['workflow','profile','presets','intent','knowledge','context'].map(name=>'professional/'+name+'.mjs')];
     const receipt=Object.fromEntries(protectedFiles.map(file=>[file,digest(join(staging,file))]));

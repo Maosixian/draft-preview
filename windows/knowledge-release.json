@@ -1,9 +1,10 @@
 {
   "name": "draft-preview",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "files": {
     "references/decisions.md": "34a937c85bd100b59354ba1cbd8944ada71b0e05af79faf3e44ccce2aa500ecb",
     "references/domains.md": "6e9f60ea06d78aea4abc3ea630f32d040cac534d22c71aa48cfba23253a713b1",
-    "references/ui-ux.md": "41d4dbb9cdec99b2c8dc50dfe2bf8c0b01d45a784ded4e5022004a66742c3cdb"
+    "references/ui-ux.md": "41d4dbb9cdec99b2c8dc50dfe2bf8c0b01d45a784ded4e5022004a66742c3cdb",
+    "references/methods.json": "3cc77fc49ff72b1ed452ef820320257651ce048b28870c75b6f78859cccc5946"
   }
 }

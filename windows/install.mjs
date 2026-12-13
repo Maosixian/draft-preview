@@ -11,7 +11,7 @@ const check = process.argv[2] === '--check';
 const stageOnly = process.argv[2] === '--stage-only';
 if(process.argv[2] && !check && !stageOnly)throw new Error('Unknown installation option');
 const parent = check ? (process.env.DP_TEST_PARENT || tmpdir()) : join(process.env.USERPROFILE,'Programs','DraftPreviewDesktop');
-const version = '1.0.1';
+const version = '1.1.0';
 const home = join(parent,'v'+version);
 const system = join(process.env.SystemRoot,'System32');
 const ps = join(system,'WindowsPowerShell','v1.0','powershell.exe');
@@ -53,7 +53,7 @@ function prepare(target) {
   copy(join(dirname(process.execPath),'LICENSE'),join(target,'runtime','LICENSE'));
   const files = [
     'codex-runtime.mjs','rewrite.mjs','rewrite-schema.json','check.mjs','login.mjs',
-    ...['context.mjs','intent.mjs','knowledge.mjs','presets.mjs','workflow.mjs','profile.mjs',
+    ...['context.mjs','intent.mjs','chat.mjs','expertise.mjs','knowledge.mjs','presets.mjs','workflow.mjs','profile.mjs',
       'writing-rules.json','rewrite-schema.json','preview-schema.json','package.json','package-lock.json'].map(f=>'professional/'+f),
     ...['Guard.cs','WindowsAccess.cs','Recovery.cs','ActiveChat.cs','Program.cs','WindowEvents.cs','Engine.cs',
       'PopupState.cs','Directions.cs','PopupView.cs','PopupController.cs','command.mjs'].map(f=>'windows-hotkey/'+f)
@@ -64,7 +64,7 @@ function prepare(target) {
   const receipt = join(source,'knowledge-release.json');
   const skill = join(target,'skill');
   copy(receipt,join(skill,'.release.json'));
-  for (const file of ['references/decisions.md','references/domains.md','references/ui-ux.md']) {
+  for (const file of ['references/decisions.md','references/domains.md','references/ui-ux.md','references/methods.json']) {
     const from = resolve(source,file);
     verify(from,JSON.parse(readFileSync(receipt)).files[file].toUpperCase());
     copy(from,join(skill,file));
@@ -117,7 +117,7 @@ async function activate() {
   const ui = join(home,'windows-hotkey');
   const launcher = join(ui,'DraftPreviewSession.exe');
   const worker = join(ui,'DraftPreviewApp.exe');
-  const previous = ['1.0.0','1.0.0-internal'];
+  const previous = ['1.0.0','1.0.0-internal','1.0.1'];
   const allowed=[launcher,worker];
   for(const base of [parent,join(process.env.LOCALAPPDATA,'DraftPreviewDesktop')]) {
     for(const version of previous)for(const exe of [launcher,worker]) {
@@ -176,7 +176,8 @@ async function install() {
     }
     const protectedFiles=['runtime/node.exe','windows-hotkey/DraftPreviewApp.exe','windows-hotkey/DraftPreviewSession.exe','check.mjs','codex-runtime.mjs','rewrite.mjs','login.mjs',
       'windows-hotkey/command.mjs','professional/preview-schema.json',
-      ...['workflow','profile','presets','intent','knowledge','context'].map(name=>'professional/'+name+'.mjs')];
+      'skill/references/methods.json','skill/.release.json',
+      ...['workflow','profile','presets','intent','chat','expertise','knowledge','context'].map(name=>'professional/'+name+'.mjs')];
     const receipt=Object.fromEntries(protectedFiles.map(file=>[file,digest(join(staging,file))]));
     writeFileSync(join(staging,'installed-files.json'),JSON.stringify(receipt,null,2));
     writeFileSync(join(staging,'installed-version'),version);

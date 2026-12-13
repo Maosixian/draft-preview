@@ -16,6 +16,7 @@ namespace DraftPreviewApp {
         private readonly Stopwatch elapsed=new Stopwatch();
         private readonly PopupState state=new PopupState();
         private readonly Dictionary<string,string> versions=new Dictionary<string,string>();
+        private readonly Dictionary<string,string[]> sources=new Dictionary<string,string[]>();
         private CancellationTokenSource pending;
         private Snapshot original;
         private string chat;
@@ -161,6 +162,7 @@ namespace DraftPreviewApp {
             restoring=true;
             if(state.Complete(ticket,previous.original)) {
                 clock.Stop();
+                view.SetReferences(null);
                 view.ShowPreview(previous.original,true);
             }
         }
@@ -180,6 +182,7 @@ namespace DraftPreviewApp {
                     await editor.VerifyRoute(chat);
                     if(closed || !state.Complete(ticket,cached))return;
                     clock.Stop();
+                    view.SetReferences(sources[mode]);
                     view.ShowPreview(cached,false);
                     Record("preview-cached");
                     return;
@@ -189,14 +192,18 @@ namespace DraftPreviewApp {
                 await Task.Delay(test?15:mode=="auto"?100:140,cancellation);
                 await editor.VerifyRoute(chat);
                 cancellation.ThrowIfCancellationRequested();
-                var text=await Task.Run(()=>generate(chat,original.Text,mode,cancellation),cancellation);
+                var reply=test
+                    ? new RewriteReply{text=await Task.Run(()=>generate(chat,original.Text,mode,cancellation),cancellation)}
+                    : await Task.Run(()=>Engine.WithReferences(chat,original.Text,mode,cancellation),cancellation);
+                var text=reply.text;
                 if(closed || !state.Busy(ticket))return;
                 await editor.VerifyRoute(chat);
                 if(closed || !state.Busy(ticket))return;
                 if(String.IsNullOrWhiteSpace(text))throw new InvalidOperationException("unavailable");
-                clock.Stop();view.ShowPreview(text,false);
+                clock.Stop();view.SetReferences(reply.references);view.ShowPreview(text,false);
                 if (!state.Complete(ticket,text)) return;
                 versions[mode]=text;
+                sources[mode]=reply.references;
                 Record("preview-ready");
             } catch(Exception error) {
                 if(!closed && state.Failed(ticket)) {
@@ -321,7 +328,7 @@ namespace DraftPreviewApp {
             closed=true;
             clock.Dispose();
             CancelPending();
-            versions.Clear();
+            versions.Clear();sources.Clear();
             previous=null;SavedUndo=null;OnSaved=null;
         }
     }

@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {cards} from '../professional/expertise.mjs';
 import { parseChatLink, readThread } from '../professional/context.mjs';
 import { rewriteProfessional, validateInput } from '../professional/workflow.mjs';
 
@@ -41,7 +42,10 @@ export async function rewriteForWindows({ link, draft, mode = 'auto' }, rewrite 
   if (typeof text !== 'string' || !text.trim() || text.length > 6000 || controls.test(text) || sensitive.test(text)) {
     throw new Error('unsafe-result');
   }
-  return {threadId, text};
+  // Labels only come from the verified local catalog, never the model or the transcript.
+  const allowed=new Set(cards.map(c=>c.title));
+  const references=[...new Set((result.evidence?.retrievedKnowledge??[]).map(k=>k.section).filter(name=>allowed.has(name)))].slice(0,3);
+  return references.length?{threadId,text,references}:{threadId,text};
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

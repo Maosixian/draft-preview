@@ -18,10 +18,10 @@ test('model selection is local to the user',()=>{
 
 test('the public knowledge manifest only refers to files in this package',()=>{
   const m=JSON.parse(read('knowledge-release.json'));
-  assert.equal(m.version,'1.0.0');
-  assert.equal(Object.keys(m.files).length,3);
+  assert.equal(m.version,'1.1.0');
+  assert.equal(Object.keys(m.files).length,4);
   for (const [name,hash] of Object.entries(m.files)) {
-    assert.match(name,/^references\/[a-z-]+\.md$/);
+    assert.match(name,/^references\/(?:[a-z-]+\.md|methods\.json)$/);
     assert.equal(createHash('sha256').update(read(name)).digest('hex'),hash);
   }
 });

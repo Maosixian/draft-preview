@@ -18,7 +18,7 @@ test('desktop launch and verification use the session and the tray, not just a r
   assert.match(settings,/-AtLogOn -User /);
   assert.match(settings,/-LogonType Interactive -RunLevel Limited/);
   assert.match(settings,/Unregister-ScheduledTask/);
-  assert.ok(read('Login-Settings.cmd').includes('v1.0.1'));
+  assert.ok(read('Login-Settings.cmd').includes('v1.1.0'));
 });
 
 test('recovery handles an abnormal zero exit, keeps pause, and honors normal exit', {

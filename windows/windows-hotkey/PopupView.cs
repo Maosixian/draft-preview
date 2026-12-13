@@ -200,6 +200,10 @@ namespace DraftPreviewApp {
             SetSelected(id);
             if(MethodPicked!=null)MethodPicked(id);
         }
+        private string referenceLine="";
+        internal void SetReferences(string[] labels) {
+            referenceLine=labels==null || labels.Length==0?"":"参考 · "+String.Join("、",labels);
+        }
         internal void SetSelected(string id) {
             mode=id;
             for(int i=0;i<5;i++)options[i].Chosen=Directions.Favorites[i]==id;
@@ -340,7 +344,11 @@ namespace DraftPreviewApp {
             DrawStringLine(g,String.IsNullOrEmpty(original)?"正在识别当前输入框…":original,small,Ink.Soft,Box(59,120,466,23));
             Ink.Shape(g,Box(19,150,510,218),9*scale,Color.White,Ink.Line);
             string caption=Directions.Find(mode).Label;
-            DrawStringLine(g,caption,strong,Ink.Green,Box(33,154,350,29));
+            if(body.Visible && !String.IsNullOrEmpty(referenceLine)) {
+                int left=Math.Min(228,43+(int)Math.Ceiling(g.MeasureString(caption,strong).Width/scale));
+                DrawStringLine(g,caption,strong,Ink.Green,Box(33,154,left-36,29));
+                DrawStringLine(g,referenceLine,small,Ink.Soft,Box(left,155,456-left,27));
+            } else DrawStringLine(g,caption,strong,Ink.Green,Box(33,154,410,29));
             DrawStringLine(g,count,small,Ink.Soft,Box(464,155,51,27),true);
             if(!body.Visible) {
                 int cx=S(274);

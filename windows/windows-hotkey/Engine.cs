@@ -13,6 +13,7 @@ namespace DraftPreviewApp {
         public string text { get; set; }
         public string threadId { get; set; }
         public string error { get; set; }
+        public string[] references { get; set; }
     }
 
     // The short-lived job owns only the model worker we create for this preview.
@@ -60,15 +61,18 @@ namespace DraftPreviewApp {
         internal static Task<string> Generate(string link,string source) {
             return Generate(link,source,"auto",CancellationToken.None);
         }
-        internal static Task<string> Generate(string link,string source,string mode,CancellationToken cancel) {
+        internal static async Task<string> Generate(string link,string source,string mode,CancellationToken cancel) {
+            return (await WithReferences(link,source,mode,cancel).ConfigureAwait(false)).text;
+        }
+        internal static Task<RewriteReply> WithReferences(string link,string source,string mode,CancellationToken cancel) {
             return Invoke(link,new {link=link,draft=source,mode=mode},false,cancel);
         }
         internal static async Task<string[]> ReadMarkers(string link,CancellationToken cancel) {
-            var json=await Invoke(link,new {link=link},true,cancel).ConfigureAwait(false);
+            var json=(await Invoke(link,new {link=link},true,cancel).ConfigureAwait(false)).text;
             if(json.Length>8192)throw new InvalidOperationException("chat");
             return new JavaScriptSerializer().Deserialize<string[]>(json)??new string[0];
         }
-        private static async Task<string> Invoke(string link,object input,bool markersOnly,CancellationToken cancel) {
+        private static async Task<RewriteReply> Invoke(string link,object input,bool markersOnly,CancellationToken cancel) {
             string node=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,@"..\runtime\node.exe"));
             if (!File.Exists(node)) throw new InvalidOperationException("runtime");
             var utf8=new UTF8Encoding(false);
@@ -105,7 +109,7 @@ namespace DraftPreviewApp {
                     if(worker.ExitCode!=0 || String.IsNullOrWhiteSpace(result.text) ||
                         !String.Equals(link,"codex://threads/"+result.threadId,StringComparison.OrdinalIgnoreCase))
                         throw new InvalidOperationException("chat");
-                    return result.text;
+                    return result;
                 }
             }
         }

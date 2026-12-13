@@ -15,7 +15,7 @@ const referenceFiles = ['references/decisions.md', 'references/domains.md', 'ref
 
 export async function readPublishedKnowledge(skillPath = fileURLToPath(new URL('./skill/', import.meta.url))) {
   const receipt = JSON.parse(await readFile(join(skillPath, '.release.json'), 'utf8'));
-  if (receipt.name !== 'draft-preview' || receipt.version !== '1.0.0') {
+  if (receipt.name !== 'draft-preview' || receipt.version !== '1.1.0') {
     throw new Error('Unable to verify published knowledge release');
   }
   return Promise.all(referenceFiles.map(async (name) => {

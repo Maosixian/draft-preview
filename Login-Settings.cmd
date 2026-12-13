@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules"
-set "APP=%USERPROFILE%\Programs\DraftPreviewDesktop\v1.0.1"
+set "APP=%USERPROFILE%\Programs\DraftPreviewDesktop\v1.1.0"
 if not exist "%APP%\runtime\node.exe" goto missing
 if not exist "%APP%\login.mjs" goto missing
 echo Draft Preview Ctrl+G - start at Windows sign-in for this user

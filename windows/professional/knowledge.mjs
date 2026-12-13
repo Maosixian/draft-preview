@@ -1,3 +1,4 @@
+import {cards,match,eligible,contextual} from './expertise.mjs';
 import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
@@ -70,8 +71,13 @@ async function embed(items, type) {
 let cached;
 let building;
 async function loadIndex() {
-  const approved = chunkReferences(await readPublishedKnowledge());
-  const key = digest(revision + '\n' + approved.map(({id}) => id).join('\n'));
+  const published=await readPublishedKnowledge();
+  const methods=cards.map(c=>({
+    id:c.id,name:'references/methods.json',section:c.title,
+    text:c.action+'。验收时'+c.check+'。',signals:c.signals.slice(0,8).join(' ').replaceAll('&',' '),
+  }));
+  const approved=[...methods,...chunkReferences(published)];
+  const key = digest(revision + '\n' + approved.map(({id,text,signals}) => id+' '+text+' '+(signals??'')).join('\n'));
   if (cached?.key === key) return cached.rows;
   if (building) return building;
   building = (async () => {
@@ -90,7 +96,7 @@ async function loadIndex() {
       const rows = [];
       for (let i=0; i<approved.length; i += 8) {
         const batch = approved.slice(i,i+8);
-        const vectors = await embed(batch.map(({section,text}) => section + ' · ' + text),'passage');
+        const vectors = await embed(batch.map(({section,text,signals}) => section + ' · ' + (signals??'') + ' · ' + text),'passage');
         rows.push(...batch.map((item,j) => ({...item,vector:vectors[j]})));
       }
       db.exec('BEGIN IMMEDIATE');
@@ -115,8 +121,27 @@ export async function vectorCount() {
   return (await loadIndex()).length;
 }
 
-export async function retrieveKnowledge(query) {
-  const rows = await loadIndex();
-  const [vector] = await embed([query.slice(0,1500)],'query');
-  return rankVectors(vector,rows,6).filter(({score},i,top) => score >= 0.72 && score >= top[0].score - 0.12).slice(0,5);
+// Explicit matches and verified same-chat references lead. A weak vector hit
+// cannot displace a concrete instruction or pull an unrelated project into scope.
+export function combineMethods(query,history,ranked) {
+  const scores=new Map(ranked.map(r=>[r.id,r.score]));
+  const direct=match(query,history,{scores,limit:4});
+  const byId=new Map(ranked.map(r=>[r.id,r]));
+  const results=direct.map(hit=>({...byId.get(hit.id),id:hit.id,section:hit.title,
+    name:'references/methods.json',text:hit.action+'。验收时'+hit.check+'。',
+    source:hit.source,score:scores.get(hit.id)??0,domain:hit.domain}));
+  if(results.length)return results;
+  // Require a strong, separated semantic candidate for an unseen paraphrase.
+  const [best,next]=ranked;
+  if(query.length>=6 && best?.score>=0.875 && best.score-(next?.score??0)>=0.012)
+    return [{...best,source:'vector'}];
+  return [];
+}
+
+export async function retrieveKnowledge(query,history=[]) {
+  if(!eligible(query))return [];
+  const rows=await loadIndex();
+  const clues=(contextual(query)?history:[]).filter(x=>x.role==='user').slice(-2).map(x=>x.text.slice(0,180)).join('\n');
+  const [vector]=await embed([query.slice(0,1100)+(clues?'\n'+clues:'')],'query');
+  return combineMethods(query,history,rankVectors(vector,rows,rows.length));
 }
